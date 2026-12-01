@@ -90,7 +90,8 @@ class NotionSync:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.by_url: dict[str, dict[str, Any]] = {}
         self.by_key: dict[str, dict[str, Any]] = {}
-        self.by_company: dict[str, list[dict[str, Any]]] = {}
+        self.by_day: dict[str, list[dict[str, Any]]] = {}
+        self.linked: set[str] = set()  # jobs already tied to a Notion page
 
     # --- Supabase -----------------------------------------------------------------------
     def _all(self, path: str, select: str) -> list[dict[str, Any]]:
@@ -114,7 +115,9 @@ class NotionSync:
     def load(self) -> dict[str, dict[str, Any]]:
         for j in self._all("/jobs", JOB_FIELDS):
             self._index(j)
-        return {row["page_id"]: row for row in self._all("/notion_pages", "*")}
+        known = {row["page_id"]: row for row in self._all("/notion_pages", "*")}
+        self.linked = {row["job_id"] for row in known.values() if row.get("job_id")}
+        return known
 
     def _index(self, job: dict[str, Any]) -> None:
         self.jobs[job["id"]] = job
@@ -122,7 +125,8 @@ class NotionSync:
             if _norm(u):
                 self.by_url.setdefault(_norm(u), job)
         self.by_key.setdefault(job["dedupe_key"], job)
-        self.by_company.setdefault(_company(job["company"]), []).append(job)
+        if job.get("applied_at"):
+            self.by_day.setdefault(str(job["applied_at"])[:10], []).append(job)
 
     def find_match(self, page: Page) -> dict[str, Any] | None:
         """The job imported from this page before, or the same job from another source."""
@@ -136,11 +140,21 @@ class NotionSync:
         same = self.by_key.get(dedupe_key(page.company, page.title))
         if same:
             return same
-        # Same company, applied the same day: the same application under another title
-        # ("Senior PM" in Notion, "Senior Product Manager" on the board).
-        day = page.created[:10]
-        for job in self.by_company.get(_company(page.company), []):
-            if job.get("applied_at") and str(job["applied_at"])[:10] == day:
+        # Applied the same day to the same company, written two ways ("Senior PM" vs
+        # "Senior Product Manager", "Trax" vs "Trax Technologies"). Titles alone never
+        # match: two "Product Manager" applications on one day are common.
+        mine = _company(page.company)
+        for job in self.by_day.get(page.created[:10], []):
+            if job["id"] in self.linked or job["source"] == "notion":
+                continue  # another page's application (two roles, one company, one day)
+            theirs = _company(job["company"])
+            if (
+                mine
+                and theirs
+                and (
+                    mine == theirs or theirs.startswith(mine + " ") or mine.startswith(theirs + " ")
+                )
+            ):
                 return job
         return None
 
@@ -340,6 +354,7 @@ class NotionSync:
             try:
                 if seen is None:
                     row["job_id"] = self.new_page(page)
+                    self.linked.add(row["job_id"])
                 else:
                     self.edited_page(page, seen)
             except Exception as e:  # one bad page never stops the rest

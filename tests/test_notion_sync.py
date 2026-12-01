@@ -348,3 +348,87 @@ def test_same_company_applied_the_same_day_is_the_same_application():
     stats = run(fake)
     assert "notion:j1" not in fake.jobs and stats.counts["matched"] == 1
     assert fake.notion_pages["j1"]["job_id"] == "himalayas:nucs/spm"
+
+
+def test_shorter_company_name_applied_the_same_day_matches():
+    fake = Fake(
+        jobs=[
+            existing(
+                "himalayas:trax/pm",
+                "applied",
+                company="Trax Technologies",
+                title="Product Manager, Transformation",
+                dedupe_key="trax technologies|product manager transformation",
+                applied_at="2026-11-20T10:00:08+00:00",
+            )
+        ],
+        pages=[page("k1", "Product Manager, Transformation @ Trax", ["Applied 🙂"])],
+    )
+    run(fake)
+    assert "notion:k1" not in fake.jobs
+    assert fake.notion_pages["k1"]["job_id"] == "himalayas:trax/pm"
+
+
+def test_other_company_same_day_is_not_matched():
+    fake = Fake(
+        jobs=[existing("ashby:acme/1", "applied", applied_at="2026-11-20T09:00:00+00:00")],
+        pages=[page("l1", "Wolt (Product Lead)", ["Applied 🙂"])],
+    )
+    run(fake)
+    assert "notion:l1" in fake.jobs
+
+
+def test_same_title_at_another_company_the_same_day_is_not_matched():
+    fake = Fake(
+        jobs=[
+            existing(
+                "ashby:acme/1",
+                "applied",
+                title="Product Lead",
+                dedupe_key="acme|product lead",
+                applied_at="2026-11-20T09:00:00+00:00",
+            )
+        ],
+        pages=[page("m1", "Wolt (Product Lead)", ["Applied 🙂"])],
+    )
+    run(fake)
+    assert "notion:m1" in fake.jobs
+
+
+def test_company_prefix_must_be_a_whole_word():
+    fake = Fake(
+        jobs=[
+            existing(
+                "ashby:traxion/1",
+                "applied",
+                company="Traxion",
+                dedupe_key="traxion|pm",
+                applied_at="2026-11-20T09:00:00+00:00",
+            )
+        ],
+        pages=[page("n1", "Trax (Product Manager)", ["Applied 🙂"])],
+    )
+    run(fake)
+    assert "notion:n1" in fake.jobs
+
+
+def test_two_roles_at_one_company_on_one_day_stay_two_jobs():
+    fake = Fake(
+        jobs=[
+            existing(
+                "himalayas:wt/pm",
+                "applied",
+                company="WhiteTech",
+                title="Product Manager",
+                dedupe_key="whitetech|product manager",
+                applied_at="2026-11-20T10:00:05+00:00",
+            )
+        ],
+        pages=[
+            page("o1", "WhiteTech (Product Manager)", ["Applied 🙂"]),
+            page("o2", "WhiteTech (Business Analyst)", ["Applied 🙂"]),
+        ],
+    )
+    run(fake)
+    assert fake.notion_pages["o1"]["job_id"] == "himalayas:wt/pm"
+    assert fake.notion_pages["o2"]["job_id"] == "notion:o2"

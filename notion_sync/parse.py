@@ -10,6 +10,16 @@ UNKNOWN_COMPANY = "Unknown company"
 _COUNT_PREFIX = re.compile(r"^\(\d+\)\s*")
 _HIRING = re.compile(r"^(?P<company>.+?) hiring (?P<title>.+?)(?: in (?P<place>.+))?$", re.I)
 _PARENS = re.compile(r"^(?P<company>[^()]+?)\s*\((?P<title>[^()]+)\)$")
+_CAREERS = re.compile(r"\s*[-|–—]\s*careers?\s*$", re.I)
+_ROLE_WORDS = re.compile(
+    r"\b(manager|product|owner|lead|head|director|analyst|engineer|consultant|specialist|"
+    r"expert|pm|vp|officer|architect|builder|designer|strategist|associate|intern)\b",
+    re.I,
+)
+
+
+def _is_role(text: str) -> bool:
+    return bool(_ROLE_WORDS.search(text))
 
 
 @dataclass
@@ -61,6 +71,9 @@ def split_role(raw: str, positions: list[str] | None = None) -> tuple[str, str |
 
     "Paddle (Product Marketing Manager)"                     -> title, "Paddle"
     "Project Manager - Software Development at Zact Inc."    -> title, "Zact Inc."
+    "Product Manager, Transformation @ Trax"                 -> title, "Trax"
+    "Veeva Systems - Product Expert - Vault Safety"          -> "Product Expert - Vault Safety", ..
+    "ThriveCart - Product Manager (ThriveStudio)"            -> "Product Manager (ThriveStudio)", ..
     "Senior Product Manager | Acme | LinkedIn"               -> title, "Acme"
     "Acme hiring Senior Product Manager in Berlin | LinkedIn" -> title, "Acme"
     "Acme" with Position "Product Lead"                      -> "Product Lead", "Acme"
@@ -72,13 +85,23 @@ def split_role(raw: str, positions: list[str] | None = None) -> tuple[str, str |
     if len(parts) >= 2:
         return parts[0], parts[1]
     one = parts[0] if parts else ""
-    for pattern in (_HIRING, _PARENS):
-        m = pattern.match(one)
-        if m:
-            return m.group("title").strip(), m.group("company").strip()
-    if " at " in one:
-        title, company = one.rsplit(" at ", 1)
-        return title.strip(), company.strip()
+    m = _HIRING.match(one)
+    if m:
+        return m.group("title").strip(), m.group("company").strip()
+    for sep in (" @ ", " at "):
+        if sep in one:
+            title, company = one.rsplit(sep, 1)
+            return _CAREERS.sub("", title).strip(), company.strip()
+    for sep in (" - ", " – ", " — "):
+        if sep in one:
+            left, right = (x.strip() for x in one.split(sep, 1))
+            if _is_role(right) and not _is_role(left):
+                return right, left
+            if _is_role(left) and not _is_role(right):
+                return left, right
+    m = _PARENS.match(one)
+    if m:
+        return m.group("title").strip(), m.group("company").strip()
     if positions:
         return positions[0], one or None
     return one or "Untitled job", None

@@ -57,6 +57,27 @@ def test_steps_only_go_forward():
             ("Product Lead", "Acme"),
         ),
         ("Wolt", ["Product Lead"], ("Product Lead", "Wolt")),
+        (
+            "Product Manager, Transformation @ Trax",
+            ["Product Manager"],
+            ("Product Manager, Transformation", "Trax"),
+        ),
+        (
+            "ThriveCart - Product Manager (ThriveStudio)",
+            [],
+            ("Product Manager (ThriveStudio)", "ThriveCart"),
+        ),
+        (
+            "Veeva Systems - Product Expert - Vault Safety",
+            [],
+            ("Product Expert - Vault Safety", "Veeva Systems"),
+        ),
+        (
+            "Product Owner (Link Key Accounts) - Careers at Veeva",
+            [],
+            ("Product Owner (Link Key Accounts)", "Veeva"),
+        ),
+        ("Nucs AI (Senior PM)", [], ("Senior PM", "Nucs AI")),
         ("Just a title", [], ("Just a title", None)),
     ],
 )
@@ -290,3 +311,40 @@ def test_dry_run_writes_nothing():
     stats = sync.run("ds", since=None)
     assert stats.counts["new_tracked"] == 1 and stats.counts["to_applied"] == 1
     assert fake.jobs == {} and fake.history == [] and fake.notion_pages == {}
+
+
+def test_matched_board_job_is_applied_on_the_page_creation_date():
+    fake = Fake(
+        jobs=[existing("ashby:acme/1")],
+        pages=[
+            page(
+                "i1",
+                "Acme (Senior Product Manager)",
+                ["Applied 🙂"],
+                edited="2026-11-28T09:00:00.000Z",
+            )
+        ],
+    )
+    run(fake)
+    j = fake.jobs["ashby:acme/1"]
+    assert j["status"] == "applied" and j["applied_at"] == "2026-11-20T10:00:00.000Z"
+    assert fake.history[0]["changed_at"] == "2026-11-20T10:00:00.000Z"
+
+
+def test_same_company_applied_the_same_day_is_the_same_application():
+    fake = Fake(
+        jobs=[
+            existing(
+                "himalayas:nucs/spm",
+                "applied",
+                company="Nucs AI",
+                title="Senior Product Manager",
+                dedupe_key="nucs ai|senior product manager",
+                applied_at="2026-11-20T10:00:34+00:00",
+            )
+        ],
+        pages=[page("j1", "Nucs AI (Senior PM)", ["Applied 🙂"])],
+    )
+    stats = run(fake)
+    assert "notion:j1" not in fake.jobs and stats.counts["matched"] == 1
+    assert fake.notion_pages["j1"]["job_id"] == "himalayas:nucs/spm"

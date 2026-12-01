@@ -25,7 +25,7 @@ from notion_sync.notion import Notion
 from notion_sync.parse import Page, parse_page
 from notion_sync.stages import close_reason, final_status, is_saved, steps
 
-JOB_FIELDS = "id,source,status,url,apply_url,dedupe_key,title,company,description"
+JOB_FIELDS = "id,source,status,url,apply_url,dedupe_key,title,company,description,applied_at"
 NOTE = "From Notion"
 
 
@@ -45,6 +45,10 @@ class Stats:
 
 def _time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _company(name: str) -> str:
+    return dedupe_key(name, "").split("|")[0]
 
 
 def _norm(url: str | None) -> str | None:
@@ -86,6 +90,7 @@ class NotionSync:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.by_url: dict[str, dict[str, Any]] = {}
         self.by_key: dict[str, dict[str, Any]] = {}
+        self.by_company: dict[str, list[dict[str, Any]]] = {}
 
     # --- Supabase -----------------------------------------------------------------------
     def _all(self, path: str, select: str) -> list[dict[str, Any]]:
@@ -117,6 +122,7 @@ class NotionSync:
             if _norm(u):
                 self.by_url.setdefault(_norm(u), job)
         self.by_key.setdefault(job["dedupe_key"], job)
+        self.by_company.setdefault(_company(job["company"]), []).append(job)
 
     def find_match(self, page: Page) -> dict[str, Any] | None:
         """The job imported from this page before, or the same job from another source."""
@@ -125,8 +131,17 @@ class NotionSync:
         for u in (page.posting_url, page.url):
             if _norm(u) in self.by_url:
                 return self.by_url[_norm(u)]
-        if not page.company.startswith("Unknown"):
-            return self.by_key.get(dedupe_key(page.company, page.title))
+        if page.company.startswith("Unknown"):
+            return None
+        same = self.by_key.get(dedupe_key(page.company, page.title))
+        if same:
+            return same
+        # Same company, applied the same day: the same application under another title
+        # ("Senior PM" in Notion, "Senior Product Manager" on the board).
+        day = page.created[:10]
+        for job in self.by_company.get(_company(page.company), []):
+            if job.get("applied_at") and str(job["applied_at"])[:10] == day:
+                return job
         return None
 
     def history(self, rows: list[dict[str, Any]]) -> None:
@@ -236,7 +251,7 @@ class NotionSync:
         self.store.client.post(
             "/jobs", json=row, headers={"Prefer": "return=minimal"}
         ).raise_for_status()
-        job = {k: row[k] for k in JOB_FIELDS.split(",")}
+        job = {k: row.get(k) for k in JOB_FIELDS.split(",")}
         self._index(job)
         if page.notes:
             self.store.client.post(
@@ -261,7 +276,8 @@ class NotionSync:
         if is_saved(page.stages):
             self.shortlist(job)
         else:
-            self.advance(job, page, page.edited)
+            # you applied when you made the page; later stages date from its last edit
+            self.advance(job, page, page.edited, applied_at=page.created)
         return job["id"]
 
     def edited_page(self, page: Page, seen: dict[str, Any]) -> None:

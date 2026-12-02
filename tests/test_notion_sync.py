@@ -78,6 +78,11 @@ def test_steps_only_go_forward():
             ("Product Owner (Link Key Accounts)", "Veeva"),
         ),
         ("Nucs AI (Senior PM)", [], ("Senior PM", "Nucs AI")),
+        (
+            "Antavo (Loyalty Consultant (Business Consultant))",
+            ["Business Consultant"],
+            ("Loyalty Consultant (Business Consultant)", "Antavo"),
+        ),
         ("Just a title", [], ("Just a title", None)),
     ],
 )

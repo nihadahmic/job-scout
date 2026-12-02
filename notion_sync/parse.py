@@ -102,6 +102,11 @@ def split_role(raw: str, positions: list[str] | None = None) -> tuple[str, str |
     m = _PARENS.match(one)
     if m:
         return m.group("title").strip(), m.group("company").strip()
+    # "Antavo (Loyalty Consultant (Business Consultant))": brackets inside the role
+    if one.endswith(")") and " (" in one and not one.startswith("("):
+        company, rest = one.split(" (", 1)
+        if company.strip() and rest[:-1].strip():
+            return rest[:-1].strip(), company.strip()
     if positions:
         return positions[0], one or None
     return one or "Untitled job", None

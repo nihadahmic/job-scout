@@ -53,8 +53,8 @@ export type Run = {
 
 export type Step = { name: string; status: string; conclusion: string | null; started_at: string | null; completed_at: string | null };
 
-export async function dispatchRun(): Promise<void> {
-  await gh(`/actions/workflows/${WORKFLOW}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) });
+export async function dispatchRun(workflow = WORKFLOW): Promise<void> {
+  await gh(`/actions/workflows/${workflow}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) });
 }
 
 export async function recentRuns(count = 10): Promise<Run[]> {

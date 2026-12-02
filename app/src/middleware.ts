@@ -2,8 +2,9 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseEnv } from "@/lib/supabase/env";
 
-// /api/cron/ checks its own secret (CRON_SECRET) instead of a login.
-const PUBLIC_PATHS = ["/login", "/auth/", "/api/cron/"];
+// /api/cron/ and /api/notion/ check their own secrets (CRON_SECRET, Notion's signature)
+// instead of a login.
+const PUBLIC_PATHS = ["/login", "/auth/", "/api/cron/", "/api/notion/"];
 
 /** Refreshes the Supabase session cookie and sends signed-out visitors to /login. */
 export async function middleware(request: NextRequest) {

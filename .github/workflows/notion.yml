@@ -1,0 +1,49 @@
+name: notion
+
+# Quick sync of the Notion "Applications" database, started by the app's Notion webhook
+# (app/src/app/api/notion/webhook) a minute or so after you add or change a page.
+# The daily collect workflow syncs Notion too, as a safety net.
+# Counts only in the log; the daily run's counts on the Runs page are left alone.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# One run at a time; a burst of edits collapses into one queued run (GitHub keeps only
+# the newest pending run in a group).
+concurrency:
+  group: notion
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --frozen --no-dev
+
+      - name: Notion
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATA_SOURCE_ID: ${{ secrets.NOTION_DATA_SOURCE_ID }}
+        run: uv run python -m notion_sync --no-record | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Screen
+        # Scores jobs you saved as "Ready to Apply" right away (nothing to do otherwise).
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: uv run python -m screening --no-record | tee -a "$GITHUB_STEP_SUMMARY"

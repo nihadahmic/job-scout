@@ -19,3 +19,8 @@ body {
 .btn-ghost {
   @apply rounded-md px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800;
 }
+
+/* While filters or search are applying, the current results stay visible but faded. */
+form[data-pending] ~ * {
+  @apply opacity-60 transition-opacity duration-150;
+}

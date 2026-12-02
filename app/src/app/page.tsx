@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AutoSubmitForm } from "@/components/AutoSubmitForm";
 import { Nav } from "@/components/Nav";
+import { NavPending } from "@/components/NavPending";
 import { QuickDecision } from "@/components/QuickDecision";
 import { StatusSelect } from "@/components/StatusSelect";
 import {
@@ -54,6 +55,16 @@ function list(value: string | string[] | undefined): string[] {
   return (Array.isArray(value) ? value : [value]).filter(Boolean);
 }
 
+/** Letters and digits only, so a word can't break the PostgREST filter syntax. */
+function searchWords(q: string): string[] {
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ""))
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
 function one(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
@@ -96,7 +107,11 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
   if (posted) query = query.gte("posted_at", new Date(Date.now() - Number(posted) * 86_400_000).toISOString());
   if (minSalary) query = query.gte("salary_max_eur_month", Number(minSalary));
   else if (withSalary) query = query.not("salary_max_eur_month", "is", null);
-  if (q) query = query.textSearch("search", q, { type: "websearch", config: "english" });
+  // Every word must match, as a part of the title or company ("vee" finds Veeva) or as the
+  // start of a word in the description. Full-text alone matched whole words only.
+  for (const word of searchWords(q)) {
+    query = query.or(`title.ilike.*${word}*,company.ilike.*${word}*,search.fts(simple).${word}:*`);
+  }
   if (sortKey === "fit") query = query.order("tier", { ascending: true, nullsFirst: false });
   query = query
     .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
@@ -141,7 +156,8 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
             type="search"
             name="q"
             defaultValue={q}
-            placeholder="Search title, company or description, then press Enter"
+            placeholder="Search title, company or description"
+            autoComplete="off"
             className="field min-w-0 flex-1 py-2"
           />
           <Segment name="view" options={VIEWS} value={view} />
@@ -257,6 +273,7 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
                 <div className="min-w-0">
                   <Link href={`/job?id=${encodeURIComponent(job.id)}`} className="font-medium hover:underline">
                     {job.title}
+                    <NavPending />
                   </Link>
                   {isNew && (
                     <span className="ml-2 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">

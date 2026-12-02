@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signOut } from "@/app/actions";
+import { NavPending } from "@/components/NavPending";
 
 const LINKS = [
   { href: "/", label: "Backlog" },
@@ -25,6 +26,7 @@ export function Nav({ active }: { active: "/" | "/pipeline" | "/insights" | "/ru
           }`}
         >
           {l.label}
+          <NavPending />
         </Link>
       ))}
       <form action={signOut} className="ml-auto">

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { changeStatus } from "@/app/actions";
+import { NavPending } from "@/components/NavPending";
 import {
   CATEGORY_LABELS,
   CATEGORY_STYLES,
@@ -190,7 +191,10 @@ function Card({
       } ${col === "closed" ? "opacity-80" : ""}`}
     >
       <Link href={`/job?id=${encodeURIComponent(job.id)}`} className="block hover:underline">
-        <span className="block text-sm font-medium">{job.company}</span>
+        <span className="block text-sm font-medium">
+          {job.company}
+          <NavPending />
+        </span>
         <span className="block truncate text-zinc-600 dark:text-zinc-400">{job.title}</span>
       </Link>
       <div className="mt-1.5 flex flex-wrap items-center gap-1">

@@ -11,10 +11,14 @@ import {
   DEFAULT_CATEGORY_STYLE,
   LOCATION_MATCH_LABELS,
   LOCATION_TAG,
+  SECTOR_LABELS,
+  SECTOR_TAG,
   SOURCE_LABELS,
   STATUS_LABELS,
   TIER_LABELS,
   dateWithAge,
+  deadlineLabel,
+  deadlineStyle,
   fitStyle,
   formatEur,
   type Status,
@@ -27,6 +31,7 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 50;
 const SORTS = {
   fit: { column: "fit", label: "Best fit", ascending: false },
+  deadline: { column: "deadline", label: "Closing soonest", ascending: true },
   posted: { column: "posted_at", label: "Posted: newest first", ascending: false },
   posted_old: { column: "posted_at", label: "Posted: oldest first", ascending: true },
   found: { column: "first_seen_at", label: "Found: newest first", ascending: false },
@@ -77,6 +82,7 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
   const categories = list(params.category);
   const sources = list(params.source);
   const matches = list(params.match);
+  const sectors = list(params.sector).filter((s) => s in SECTOR_LABELS);
   const tiers = list(params.tier);
   const posted = one(params.posted);
   const minSalary = one(params.salary);
@@ -91,7 +97,7 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
   let query = supabase
     .from("jobs")
     .select(
-      "id, title, company, category, location_text, location_match, salary_text, salary_min_eur_month, salary_max_eur_month, posted_at, first_seen_at, source, status, dropped_reason, tier, fit, fit_reason, eligibility_note",
+      "id, title, company, category, location_text, location_match, salary_text, salary_min_eur_month, salary_max_eur_month, posted_at, first_seen_at, source, status, dropped_reason, tier, fit, fit_reason, eligibility_note, sector, deadline, deadline_estimated:extra->deadline_estimated",
       { count: "exact" },
     );
   if (statuses.length) query = query.in("status", statuses);
@@ -103,6 +109,19 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
   if (categories.length) query = query.in("category", categories);
   if (sources.length) query = query.in("source", sources);
   if (matches.length) query = query.in("location_match", matches);
+  if (sectors.length) {
+    const levels = sectors.filter((s) => s !== "private");
+    const parts = [
+      ...(levels.length ? [`sector.in.(${levels.join(",")})`] : []),
+      ...(sectors.includes("private") ? ["sector.is.null"] : []),
+    ];
+    query = query.or(parts.join(","));
+  }
+  // Competitions whose closing date has passed leave the To apply list on their own.
+  if (view === "todo" && !statuses.length) {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Sarajevo" });
+    query = query.or(`deadline.is.null,deadline.gte.${today}`);
+  }
   if (tiers.length) query = query.in("tier", tiers.map(Number));
   if (posted) query = query.gte("posted_at", new Date(Date.now() - Number(posted) * 86_400_000).toISOString());
   if (minSalary) query = query.gte("salary_max_eur_month", Number(minSalary));
@@ -134,7 +153,7 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
     return `/?${sp.toString()}`;
   };
   const anyFilter =
-    statuses.length + categories.length + sources.length + matches.length + tiers.length > 0 ||
+    statuses.length + categories.length + sources.length + matches.length + tiers.length + sectors.length > 0 ||
     !!posted || !!minSalary || withSalary || showDropped || !!q || view !== "todo";
 
   return (
@@ -173,6 +192,13 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
         <ChipRow label="Category">
           {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
             <Chip key={value} name="category" value={value} checked={categories.includes(value)} on={(CATEGORY_STYLES[value] ?? DEFAULT_CATEGORY_STYLE).tag}>
+              {label}
+            </Chip>
+          ))}
+        </ChipRow>
+        <ChipRow label="Sector">
+          {Object.entries(SECTOR_LABELS).map(([value, label]) => (
+            <Chip key={value} name="sector" value={value} checked={sectors.includes(value)} on={SECTOR_TAG}>
               {label}
             </Chip>
           ))}
@@ -291,6 +317,9 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
                       {job.eligibility_note?.startsWith("Requirement:") && (
                         <span className="text-amber-700 dark:text-amber-400"> {job.eligibility_note}</span>
                       )}
+                      {job.sector && job.eligibility_note && !job.eligibility_note.startsWith("Requirement:") && (
+                        <span className="text-zinc-500"> {job.eligibility_note}</span>
+                      )}
                     </p>
                   )}
                 </div>
@@ -305,6 +334,15 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
                     {job.fit}
                   </span>
                 )}
+                {job.deadline && (
+                  <span
+                    title={job.deadline_estimated ? "Estimated: 15 days from the web posting. The notice counts from the Official Gazette." : `Closes ${job.deadline}`}
+                    className={`whitespace-nowrap rounded-full px-2 py-0.5 ${deadlineStyle(job.deadline)}`}
+                  >
+                    {deadlineLabel(job.deadline, job.deadline_estimated === true)}
+                  </span>
+                )}
+                {job.sector && <span className={`rounded-full px-2 py-0.5 ${SECTOR_TAG}`}>{SECTOR_LABELS[job.sector]}</span>}
                 {job.category && <span className={`rounded-full px-2 py-0.5 ${style.tag}`}>{CATEGORY_LABELS[job.category]}</span>}
                 {job.location_match && (
                   <span className={`rounded-full px-2 py-0.5 ${LOCATION_TAG}`}>{LOCATION_MATCH_LABELS[job.location_match]}</span>

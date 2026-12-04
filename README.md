@@ -106,7 +106,7 @@ collector/
   http.py          polite client (User-Agent, delay, optional cache)
   text.py          HTML to text, dedupe key, dates
   prefilter.py     rule-based filter applied before storing
-  sources/         one module per source (sources/ats/ for company boards)
+  sources/         one module per source (sources/ats/ for company boards, sources/bih/ for Bosnian public-sector portals)
 config/            YAML config
 scripts/           watchlist import and ATS detection
 data/              local runs only (gitignored)

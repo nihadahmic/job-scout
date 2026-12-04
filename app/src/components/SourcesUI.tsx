@@ -46,7 +46,7 @@ export type Feed = {
   last_error: string | null;
 };
 export type Request = { id: number; name: string; url: string | null; note: string | null; status: "open" | "done" | "declined"; created_at: string };
-export type BuiltIn = { source: string; label: string; enabled: boolean; fetched: number | null; added: number | null; kind: "board" | "ats" };
+export type BuiltIn = { source: string; label: string; enabled: boolean; fetched: number | null; added: number | null; kind: "board" | "ats" | "public" };
 
 const ATS_LABELS: Record<string, string> = {
   greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", recruitee: "Recruitee",
@@ -102,7 +102,7 @@ export function SourcesUI({ builtIns, companies, feeds, requests }: { builtIns: 
               <span>
                 <span className="text-sm font-medium">{b.label}</span>
                 <span className="block text-xs text-zinc-500">
-                  {b.kind === "ats" ? "Company boards · " : ""}
+                  {b.kind === "ats" ? "Company boards · " : b.kind === "public" ? "Public sector, Bosnia · " : ""}
                   {b.fetched != null ? `${b.fetched} listed, ${b.added ?? 0} new last run` : "no run yet"}
                 </span>
               </span>

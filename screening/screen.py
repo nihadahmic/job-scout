@@ -9,17 +9,23 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from collector.sources import RULE_FREE
 from collector.supabase_store import SupabaseStore, _in
 from collector.text import utc_now
 from screening.gemini import Gemini, GeminiError, Retryable
 from screening.models import RESPONSE_SCHEMA, BatchVerdict, JobVerdict
-from screening.prompt import SYSTEM, build_prompt
+from screening.prompt import SYSTEM, SYSTEM_PUBLIC, build_prompt, is_public
 
 log = logging.getLogger("screening")
 
 FIELDS = "id,source,status,title,company,location_text,salary_text,description"
+# Public-sector jobs also send these (migration 0013); see candidates()
+PUBLIC_FIELDS = FIELDS + ",sector,deadline"
 # Drop categories that hide a job. A missing "requirement" never hides one: fit is a judgment.
 HIDING_DROPS = {"work_permit", "location", "onsite", "industry"}
+# A missing degree field or licence is clear-cut in a public notice, and these portals list
+# many technical posts (law, finance, inspection), so it hides the job. Still under Dropped.
+PUBLIC_HIDING_DROPS = HIDING_DROPS | {"qualification"}
 REQUIREMENT_FIT_CAP = 40
 
 
@@ -28,6 +34,9 @@ class Settings:
     batch_size: int = 5
     max_per_run: int = 100
     description_chars: int = 4000
+    # Public notices cover several positions and put the requirements near the end
+    public_description_chars: int = 14000
+    public_batch_size: int = 3
     shortlist_max_tier: int = 2
     shortlist_min_fit: int = 60
 
@@ -75,6 +84,8 @@ def candidates(store: SupabaseStore, limit: int) -> list[dict[str, Any]]:
             "status": "eq.new",
             "tier": "is.null",
             "dropped_reason": "is.null",
+            # public-sector jobs come from the query below, with their extra fields
+            "source": f"not.in.({','.join(sorted(RULE_FREE))})",
             # not screened yet, or screening failed last time
             "or": "(screened_at.is.null,screening_error.not.is.null)",
             "order": "first_seen_at.desc",
@@ -83,6 +94,25 @@ def candidates(store: SupabaseStore, limit: int) -> list[dict[str, Any]]:
     )
     r.raise_for_status()
     jobs = r.json()
+    # Public-sector jobs in Bosnia first: they close within days.
+    r = store.client.get(
+        "/jobs",
+        params={
+            "select": PUBLIC_FIELDS,
+            "source": f"in.({','.join(sorted(RULE_FREE))})",
+            "status": "eq.new",
+            "tier": "is.null",
+            "dropped_reason": "is.null",
+            "or": "(screened_at.is.null,screening_error.not.is.null)",
+            "order": "deadline.asc.nullslast",
+            "limit": limit,
+        },
+    )
+    if r.status_code == 400:  # migration 0013 not applied yet: no public-sector jobs either
+        log.warning("public-sector columns missing; apply migration 0013")
+    else:
+        r.raise_for_status()
+        jobs = r.json() + jobs
     # Jobs you saved in Notion ("Ready to Apply"): also when already shortlisted, or
     # rescreened after you pasted a fuller description.
     r = store.client.get(
@@ -105,11 +135,14 @@ def ask(
     gemini: Gemini, jobs: list[dict[str, Any]], experience: str, prefs, settings: Settings
 ) -> list[JobVerdict]:
     """One batch: call, validate strictly, retry once on a bad answer."""
-    prompt = build_prompt(jobs, experience, prefs, settings.description_chars)
+    public = is_public(jobs[0])
+    chars = settings.public_description_chars if public else settings.description_chars
+    prompt = build_prompt(jobs, experience, prefs, chars, public=public)
+    system = SYSTEM_PUBLIC if public else SYSTEM
     last: Exception | None = None
     for _ in range(2):
         try:
-            data = gemini.json(SYSTEM, prompt, RESPONSE_SCHEMA)
+            data = gemini.json(system, prompt, RESPONSE_SCHEMA)
             return BatchVerdict.model_validate(data).results
         except Retryable:
             raise
@@ -128,6 +161,7 @@ def apply(
 ) -> None:
     # You picked it yourself: never hide it, always put it in To apply; fit is information.
     saved = bool(job and job.get("source") == "notion")
+    hiding = PUBLIC_HIDING_DROPS if job and is_public(job) else HIDING_DROPS
     status = (job or {}).get("status", "new")
     now = utc_now()
     patch: dict[str, Any] = {
@@ -138,7 +172,7 @@ def apply(
         "screening_model": model,
         "screening_error": None,
     }
-    if verdict.tier == "drop" and verdict.drop_category in HIDING_DROPS and not saved:
+    if verdict.tier == "drop" and verdict.drop_category in hiding and not saved:
         reason = verdict.drop_reason or verdict.drop_category.replace("_", " ")
         patch["dropped_reason"] = f"screening:{reason}"[:200]
         stats.dropped += 1
@@ -155,7 +189,7 @@ def apply(
         if tier <= settings.shortlist_max_tier and verdict.fit >= settings.shortlist_min_fit:
             patch["status"] = "shortlisted"
             patch["status_changed_at"] = now
-    if saved and verdict.tier == "drop" and verdict.drop_category in HIDING_DROPS:
+    if saved and verdict.tier == "drop" and verdict.drop_category in hiding:
         note = verdict.drop_reason or verdict.drop_category.replace("_", " ")
         patch["eligibility_note"] = f"Check: {note}"[:300]
     if saved:
@@ -208,8 +242,7 @@ def screen(
     r.raise_for_status()
     profile = (r.json() or [{}])[0]
     jobs = candidates(store, settings.max_per_run)
-    for i in range(0, len(jobs), settings.batch_size):
-        batch = jobs[i : i + settings.batch_size]
+    for batch in batches(jobs, settings):
         try:
             verdicts = ask(
                 gemini, batch, profile.get("experience") or "", profile.get("preferences"), settings
@@ -243,6 +276,16 @@ def screen(
         if missing and not dry_run:
             mark_errors(store, missing, "missing from Gemini's answer", stats)
     return stats
+
+
+def batches(jobs: list[dict[str, Any]], settings: Settings) -> list[list[dict[str, Any]]]:
+    """Public-sector jobs and the rest go in separate batches: each has its own prompt."""
+    out = []
+    for public in (True, False):
+        group = [j for j in jobs if is_public(j) == public]
+        size = settings.public_batch_size if public else settings.batch_size
+        out += [group[i : i + size] for i in range(0, len(group), size)]
+    return out
 
 
 def record(store: SupabaseStore, stats: Stats) -> None:

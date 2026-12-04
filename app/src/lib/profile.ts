@@ -24,6 +24,18 @@ export const LOCATION_OPTIONS = {
   plain_remote: { label: 'Plain "Remote" with no region (unclear)', group: "extra" },
 } as const;
 
+/** Public-sector roles in Bosnia that screening looks for (decisions #018). Keys match
+ * PUBLIC_ROLE_NAMES in screening/prompt.py. */
+export const PUBLIC_ROLE_OPTIONS = {
+  project: "Project and programme management",
+  international: "International relations, EU integration",
+  translation: "Translation and interpreting",
+  teaching: "Teaching English",
+  analysis: "Analysis, planning and reporting",
+  it: "IT and digital services",
+  other: "Anything else my degrees fit",
+} as const;
+
 export type Preferences = {
   categories: string[];
   primary_category: string;
@@ -38,6 +50,7 @@ export type Preferences = {
   };
   skip_companies: string[];
   ai: { allow_cv: boolean };
+  public_roles: string[];
 };
 
 export type Facts = {
@@ -76,6 +89,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // Drafting may send the current CV to Gemini (free tier), with name, email, phone and
   // profile links removed first. The owner chose this; it can be switched off on the Profile page.
   ai: { allow_cv: true },
+  public_roles: Object.keys(PUBLIC_ROLE_OPTIONS),
 };
 
 export const EMPTY_FACTS: Facts = {

@@ -13,7 +13,7 @@ import yaml
 
 from collector.enrich import Enricher
 from collector.http import Fetcher
-from collector.prefilter import STAGES, Prefilter
+from collector.prefilter import STAGES, Prefilter, Verdict
 from collector.sources import ATS_SOURCES, SOURCES
 from collector.store import Store
 from collector.text import utc_now
@@ -120,7 +120,8 @@ def collect(
                 continue
             s.normalized += 1
 
-            verdict = prefilter.check(job)
+            # Public-sector portals skip the keyword rules; only a skipped company applies.
+            verdict = prefilter_check(prefilter, job, getattr(source_cls, "skip_rules", False))
             for stage in STAGES:
                 if stage == verdict.stage:
                     break
@@ -155,9 +156,17 @@ def collect(
     return stats
 
 
+def prefilter_check(prefilter, job, skip_rules: bool) -> Verdict:
+    if not skip_rules:
+        return prefilter.check(job)
+    company = getattr(prefilter, "_company", None)
+    reason = company(job) if company else None
+    return Verdict(False, "company", f"company:{reason}") if reason else Verdict(True)
+
+
 def _enrich(job, prefilter, enricher: Enricher | None):
     location_match = getattr(prefilter, "location_match", None)
-    if location_match:
+    if location_match and not job.location_match:  # a source may know better (Sarajevo)
         job.location_match = location_match(job)
     if enricher:
         job.category = enricher.category(job.title)

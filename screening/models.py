@@ -16,7 +16,9 @@ class JobVerdict(BaseModel):
     drop_reason: str = Field(default="", max_length=200)
     # Why a job was dropped. Only eligibility categories hide a job (see screen.apply);
     # "requirement" (a hard requirement he lacks) keeps it visible with a low fit.
-    drop_category: Literal["", "work_permit", "location", "onsite", "industry", "requirement"] = ""
+    drop_category: Literal[
+        "", "work_permit", "location", "onsite", "industry", "requirement", "qualification"
+    ] = ""
 
     @field_validator("drop_category", mode="before")
     @classmethod
@@ -63,6 +65,7 @@ RESPONSE_SCHEMA = {
                             "onsite",
                             "industry",
                             "requirement",
+                            "qualification",
                         ],
                     },
                 },

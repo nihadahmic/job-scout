@@ -58,6 +58,8 @@ export const LOCATION_MATCH_LABELS: Record<string, string> = {
   cet: "CET time zone",
   worldwide: "Worldwide",
   description: "From description",
+  sarajevo: "Sarajevo",
+  bih: "Bosnia",
 };
 
 export const SOURCE_LABELS: Record<string, string> = {
@@ -77,7 +79,39 @@ export const SOURCE_LABELS: Record<string, string> = {
   bamboohr: "BambooHR",
   pinpoint: "Pinpoint",
   feeds: "RSS feeds",
+  ads_bih: "ADS BiH (State)",
+  ekonkurs: "eKonkurs (Federal, Kanton Sarajevo)",
 };
+
+/** Level of government for public-sector jobs in Bosnia (decisions #018). "private" is every
+ * job without a sector. */
+export const SECTOR_LABELS: Record<string, string> = {
+  state: "State (BiH)",
+  federal: "Federal (FBiH)",
+  canton_sarajevo: "Kanton Sarajevo",
+  international: "International orgs",
+  private: "Private sector",
+};
+export const SECTOR_TAG = "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200";
+
+/** "Closes in 3 days", "Closes today", "Closed 2 days ago". `estimated` adds a "~". */
+export function deadlineLabel(deadline: string | null, estimated = false): string {
+  if (!deadline) return "";
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Sarajevo" });
+  const days = Math.round((Date.parse(deadline) - Date.parse(today)) / 86_400_000);
+  const approx = estimated ? "~" : "";
+  if (days < 0) return `Closed ${-days === 1 ? "yesterday" : `${-days} days ago`}`;
+  if (days === 0) return `Closes ${approx}today`;
+  if (days === 1) return `Closes ${approx}tomorrow`;
+  return `Closes in ${approx}${days} days`;
+}
+
+export function deadlineStyle(deadline: string | null): string {
+  const days = deadline ? (Date.parse(deadline) - Date.now()) / 86_400_000 : Infinity;
+  if (days < 3) return "bg-rose-100 font-medium text-rose-800 dark:bg-rose-950 dark:text-rose-300";
+  if (days < 7) return "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300";
+  return "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
+}
 
 export function isStatus(value: string): value is Status {
   return (STATUSES as readonly string[]).includes(value);
@@ -164,7 +198,7 @@ export const LOCATION_TAG = "bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text
 
 export const TIER_LABELS: Record<string, string> = {
   "1": "Tier 1: Bosnia or worldwide",
-  "2": "Tier 2: region, no EU permit",
+  "2": "Tier 2: region, or elsewhere in Bosnia",
   "3": "Tier 3: eligibility unclear",
 };
 

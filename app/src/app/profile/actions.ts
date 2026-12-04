@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import {
   DEFAULT_PREFERENCES,
   LOCATION_OPTIONS,
+  PUBLIC_ROLE_OPTIONS,
   SENIORITY_LEVELS,
   num,
   text,
@@ -65,6 +66,7 @@ export async function savePreferences(_: SaveResult | null, form: FormData): Pro
       employment_discount_pct: num(form.get("employment_discount_pct"), 0, 90),
       hours_per_month: num(form.get("hours_per_month"), 1, 300) ?? 160,
     },
+    public_roles: pick("public_roles", PUBLIC_ROLE_OPTIONS),
     skip_companies: String(form.get("skip_companies") ?? "")
       .split("\n")
       .map((s) => s.trim())

@@ -264,7 +264,7 @@ class SupabaseStore:
 
 
 def _row(job: Job, key: str, seen_at: str) -> dict[str, Any]:
-    return {
+    row = {
         "id": job.id,
         "source": job.source,
         "source_id": job.source_id,
@@ -285,3 +285,8 @@ def _row(job: Job, key: str, seen_at: str) -> dict[str, Any]:
         "dedupe_key": key,
         "extra": job.extra,
     }
+    # Only public-sector jobs carry these (migration 0013), so other rows never need them.
+    for column in ("sector", "deadline"):
+        if getattr(job, column):
+            row[column] = getattr(job, column)
+    return row

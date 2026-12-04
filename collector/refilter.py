@@ -18,6 +18,7 @@ from collector.models import Job
 from collector.prefilter import STAGES, Prefilter
 from collector.profile_rules import apply_profile, describe
 from collector.run import load_config
+from collector.sources import RULE_FREE
 from collector.store import Store
 from collector.supabase_store import SupabaseStore, load_dotenv
 
@@ -51,6 +52,8 @@ def refilter(store, prefilter: Prefilter, dry_run: bool = False) -> tuple[Counte
     drop: dict[str, str] = {}
     restore: dict[str, str | None] = {}
     for row in store.unscreened(include_dropped=True):
+        if row.get("source") in RULE_FREE:  # judged by screening, never by keyword rules
+            continue
         job = job_from_row(row)
         verdict = prefilter.check(job)
         previous = row.get("dropped_reason")

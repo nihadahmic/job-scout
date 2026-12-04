@@ -13,6 +13,13 @@ import httpx
 class Fetcher(Protocol):
     def get_text(self, url: str, params: dict | None = None) -> str: ...
 
+    # Used by the Bosnian public-sector sources only: a search form and PDF notices.
+    def post_text(
+        self, url: str, data: dict | list | None = None, json: dict | None = None
+    ) -> str: ...
+
+    def get_bytes(self, url: str) -> bytes: ...
+
 
 class HttpClient:
     def __init__(
@@ -46,9 +53,7 @@ class HttpClient:
         if cache_path and cache_path.exists():
             return cache_path.read_text()
 
-        wait = self._delay - (time.monotonic() - self._last_request)
-        if wait > 0:
-            time.sleep(wait)
+        self._wait()
         response = self._client.get(full_url)
         self._last_request = time.monotonic()
         response.raise_for_status()
@@ -56,6 +61,32 @@ class HttpClient:
         if cache_path:
             cache_path.write_text(response.text)
         return response.text
+
+    def _wait(self) -> None:
+        wait = self._delay - (time.monotonic() - self._last_request)
+        if wait > 0:
+            time.sleep(wait)
+
+    def post_text(self, url: str, data: dict | list | None = None, json: dict | None = None) -> str:
+        """POST a form (`data`, a dict or a list of pairs for repeated keys) or JSON. Never
+        cached: these are searches whose answer changes daily."""
+        self._wait()
+        response = self._client.post(url, data=data, json=json)
+        self._last_request = time.monotonic()
+        response.raise_for_status()
+        return response.text
+
+    def get_bytes(self, url: str) -> bytes:
+        cache_path = self._cache_path(url)
+        if cache_path and cache_path.exists():
+            return cache_path.read_bytes()
+        self._wait()
+        response = self._client.get(url)
+        self._last_request = time.monotonic()
+        response.raise_for_status()
+        if cache_path:
+            cache_path.write_bytes(response.content)
+        return response.content
 
     def close(self) -> None:
         self._client.close()

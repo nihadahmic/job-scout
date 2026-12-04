@@ -37,6 +37,9 @@ class Job:
     location_match: str | None = None
     salary_min_eur_month: float | None = None
     salary_max_eur_month: float | None = None
+    # Public-sector jobs in Bosnia (decisions #018): level of government and closing date
+    sector: str | None = None  # state, federal, canton_sarajevo, international
+    deadline: str | None = None  # ISO date
 
     @property
     def id(self) -> str:

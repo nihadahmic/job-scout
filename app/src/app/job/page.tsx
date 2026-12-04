@@ -15,7 +15,9 @@ import {
   DEFAULT_CATEGORY_STYLE,
   LOCATION_MATCH_LABELS,
   LOCATION_TAG,
+  SECTOR_LABELS,
   SOURCE_LABELS,
+  deadlineLabel,
   STATUS_COLORS,
   STATUS_LABELS,
   TIER_LABELS,
@@ -101,6 +103,17 @@ export default async function JobPage({ searchParams }: { searchParams: Promise<
     ["Found", dateWithAge(job.first_seen_at)],
     ["Source", SOURCE_LABELS[job.source] ?? job.source],
   ];
+  if (job.sector) {
+    const estimated = job.extra?.deadline_estimated === true;
+    facts.unshift(["Sector", SECTOR_LABELS[job.sector] ?? job.sector]);
+    facts.splice(4, 0, [
+      "Closes",
+      job.deadline
+        ? `${job.deadline} (${deadlineLabel(job.deadline, estimated).toLowerCase()})${estimated ? ", estimated: 15 days from the web posting; the notice counts from the Official Gazette" : ""}`
+        : "See the notice",
+    ]);
+    if (job.extra?.notice) facts.push(["Notice", String(job.extra.notice)]);
+  }
   if (job.applied_at) facts.push(["Applied", dateWithAge(job.applied_at)]);
   if (job.close_reason) facts.push(["Closed because", job.close_reason]);
   if (job.dropped_reason) facts.push(["Dropped", job.dropped_reason]);

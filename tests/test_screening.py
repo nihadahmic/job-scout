@@ -58,7 +58,10 @@ class FakeDb:
             rows = [
                 j
                 for j in self.jobs.values()
-                if j["status"] == "new" and j["tier"] is None and j["dropped_reason"] is None
+                if j["status"] == "new"
+                and j["tier"] is None
+                and j["dropped_reason"] is None
+                and _source_ok(q.get("source"), j.get("source", "ashby"))
             ]
             return httpx.Response(200, json=rows[: int(q.get("limit", 100))])
         ids = re.findall(r'"([^"]+)"', q["id"]) if q["id"].startswith("in.") else [q["id"][3:]]
@@ -70,6 +73,16 @@ class FakeDb:
             row.update(body)
             changed.append(row)
         return httpx.Response(200, json=changed)
+
+
+def _source_ok(rule, source):
+    """The PostgREST source filters screening uses: eq.x, in.(a,b), not.in.(a,b)."""
+    if not rule:
+        return True
+    negate = rule.startswith("not.")
+    op, _, value = rule.removeprefix("not.").partition(".")
+    values = value.strip("()").split(",") if op == "in" else [value]
+    return (source in values) != negate
 
 
 def gemini_returning(*answers):
@@ -290,3 +303,74 @@ def test_jobs_you_saved_in_notion_are_never_hidden_and_always_shortlisted():
     assert j2["eligibility_note"] == "Check: US work permit required"
     assert stats.dropped == 0
     assert db.history[0]["note"].startswith("Saved in Notion; screening")
+
+
+QUAL = "qualification"
+
+
+def public_job(i, title="Stručni savjetnik za EU integracije"):
+    return {
+        "id": f"ekonkurs:{i}",
+        "source": "ekonkurs",
+        "title": title,
+        "company": "Općina Stari Grad Sarajevo",
+        "location_text": "Sarajevo, Bosnia and Herzegovina",
+        "salary_text": None,
+        "description": "JAVNI KONKURS ...",
+        "sector": "canton_sarajevo",
+        "deadline": "2026-12-16",
+    }
+
+
+def test_public_jobs_get_their_own_batch_and_prompt():
+    db = FakeDb([job(1), public_job(1), public_job(2, "Kantonalni šumarsko-lovni inspektor")])
+    store = SupabaseStore("https://p.supabase.co", "sb_secret_x", transport=httpx.MockTransport(db))
+    prompts = []
+    answers = [
+        {
+            "results": [
+                {**verdict(1, "1", 72), "id": "ekonkurs:1"},
+                {
+                    **verdict(
+                        2, "drop", 10, drop="Needs forestry degree", category="qualification"
+                    ),
+                    "id": "ekonkurs:2",
+                },
+            ]
+        },
+        {"results": [verdict(1, "1", 80)]},
+    ]
+
+    def handler(req):
+        prompts.append(json.loads(req.content))
+        a = answers.pop(0)
+        return httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(a)}]}}]}
+        )
+
+    g = Gemini("test-key", transport=httpx.MockTransport(handler))
+    screen(store, g, RULES)
+
+    first, second = (json.dumps(p, ensure_ascii=False) for p in prompts)
+    assert "public-sector job notices" in first and "Position: Stručni savjetnik" in first
+    assert "Deadline: 2026-12-16" in first and "Acme" not in first
+    assert "public-sector job notices" not in second and "Title: Senior Product Manager" in second
+    assert db.jobs["ekonkurs:1"]["status"] == "shortlisted"
+    # a missing degree field hides a public job; it still shows under Dropped
+    assert db.jobs["ekonkurs:2"]["dropped_reason"] == "screening:Needs forestry degree"
+    assert db.jobs["ashby:acme/1"]["status"] == "shortlisted"
+
+
+def test_qualification_drop_does_not_hide_private_jobs(db, store):
+    g = gemini_returning(
+        {
+            "results": [
+                verdict(1, "drop", 50, drop="Needs a CPA", category="qualification"),
+                verdict(2, "3", 50),
+                verdict(3, "3", 50),
+            ]
+        }
+    )
+    screen(store, g, RULES)
+    assert db.jobs["ashby:acme/1"]["dropped_reason"] is None
+    assert db.jobs["ashby:acme/1"]["fit"] == 40  # capped, like any requirement

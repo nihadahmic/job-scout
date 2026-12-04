@@ -30,6 +30,14 @@ weworkremotely:
   feeds:
     - https://weworkremotely.com/categories/remote-product-jobs.rss
 
+# Public-sector jobs in Bosnia and Herzegovina (decisions #018). These skip the keyword rules:
+# screening judges every position against education and experience. Few requests a day.
+ads_bih:
+  enabled: true     # state institutions (ADS BiH), open vacancies only
+ekonkurs:
+  enabled: true     # Federation of BiH and its cantons (ADS FBiH eKonkurs)
+  areas: [9, 13]    # 9 Kanton Sarajevo, 13 Federacija BiH (the search form's kanton ids)
+
 # Company job boards on applicant tracking systems. Companies come from the watchlist,
 # matched to an ATS by scripts/detect_ats.py. The watchlist is private: local runs read
 # private/companies.yaml, CI passes --companies private-data/companies.yaml.

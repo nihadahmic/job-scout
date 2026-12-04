@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { saveFacts, savePreferences, saveWriting, type SaveResult } from "@/app/profile/actions";
 import { CATEGORY_LABELS, CATEGORY_STYLES, DEFAULT_CATEGORY_STYLE } from "@/lib/labels";
-import { LOCATION_OPTIONS, SENIORITY_LEVELS, monthlyFloor, type Profile } from "@/lib/profile";
+import { LOCATION_OPTIONS, PUBLIC_ROLE_OPTIONS, SENIORITY_LEVELS, monthlyFloor, type Profile } from "@/lib/profile";
 
 function Status({ state, pending }: { state: SaveResult | null; pending: boolean }) {
   if (pending) return <span className="text-xs text-zinc-500">Saving…</span>;
@@ -88,6 +88,19 @@ export function PreferencesForm({ profile }: { profile: Profile }) {
           <Check name="work_sarajevo_hybrid" checked={p.work.sarajevo_hybrid}>Hybrid or on-site in Sarajevo</Check>
           <Check name="work_contract" checked={p.work.contract}>Contract / B2B</Check>
           <Check name="work_employment" checked={p.work.employment}>Employment</Check>
+        </div>
+      </Section>
+
+      <Section
+        title="Public sector in Bosnia"
+        hint="State, Federal and Kanton Sarajevo competitions skip the category and location rules above. Screening reads each notice and keeps the posts your degrees and experience fit. Switch the portals off on the Sources page."
+      >
+        <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
+          {Object.entries(PUBLIC_ROLE_OPTIONS).map(([k, label]) => (
+            <Check key={k} name="public_roles" value={k} checked={p.public_roles.includes(k)}>
+              {label}
+            </Check>
+          ))}
         </div>
       </Section>
 

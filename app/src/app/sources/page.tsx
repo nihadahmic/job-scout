@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const BOARDS = ["himalayas", "remotive", "weworkremotely", "notion"];
+const PUBLIC = ["ads_bih", "ekonkurs"];
 const ATS = ["greenhouse", "lever", "ashby", "workable", "recruitee", "teamtailor", "personio", "breezy", "smartrecruiters", "bamboohr", "pinpoint"];
 
 export default async function SourcesPage() {
@@ -25,13 +26,13 @@ export default async function SourcesPage() {
   // Your Notion "Applications" database: pages read and jobs added, from the run's notes.
   const notion = ((summary as Record<string, unknown>)._meta as { notion?: Record<string, number> } | undefined)?.notion;
   if (notion) summary.notion = { fetched: notion.pages, new: (notion.new_saved ?? 0) + (notion.new_tracked ?? 0) };
-  const builtIns: BuiltIn[] = [...BOARDS, ...ATS].map((source) => ({
+  const builtIns: BuiltIn[] = [...BOARDS, ...PUBLIC, ...ATS].map((source) => ({
     source,
     label: SOURCE_LABELS[source] ?? source,
     enabled: enabled.get(source) ?? true,
     fetched: summary[source]?.fetched ?? null,
     added: summary[source]?.new ?? null,
-    kind: ATS.includes(source) ? "ats" : "board",
+    kind: ATS.includes(source) ? "ats" : PUBLIC.includes(source) ? "public" : "board",
   }));
 
   return (

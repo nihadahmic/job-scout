@@ -1,5 +1,8 @@
 """Build the screening prompt. Sends job text, the anonymized experience and a summary of
-the owner's preferences. Never the CV, application facts or salary numbers."""
+the owner's preferences. Never the CV, application facts or salary numbers.
+
+Public-sector jobs (a `sector` is set) get their own instructions and longer text: the
+notice is in Bosnian and covers several positions."""
 
 from __future__ import annotations
 
@@ -27,6 +30,45 @@ fit_reason: one sentence, at most 25 words. eligibility_note: at most 20 words, 
 posting's location or hiring wording when it decides the tier. drop_reason: empty unless tier
 is "drop". drop_category: "none" unless tier is "drop"; then one of work_permit, location,
 onsite, industry, requirement. Never use em dashes."""
+
+
+# Public-sector jobs in Bosnia (decisions #018): Bosnian notices, on-site, wider roles. The
+# keyword rules don't apply to these, so this prompt does the judging.
+SYSTEM_PUBLIC = """You screen public-sector job notices from Bosnia and Herzegovina for one
+candidate: a senior product manager based in Sarajevo, a citizen of Bosnia and Herzegovina. The
+notices are in Bosnian, Croatian or Serbian; answer in English. Each job is ONE position from a
+notice that may list several: judge only the named position, using the notice's general
+conditions (opći uslovi) and that position's special conditions (posebni uslovi).
+
+His education and languages are in his experience below. Read the required degree carefully:
+"VSS/VII stepen" or "240 ECTS" is a university degree; check the field it names ("pravni
+fakultet" = law, "ekonomski" = economics, "društvene nauke" = social sciences, which includes
+international relations; "filološki/filozofski fakultet, engleski jezik" = English). Also check
+required years of experience "u struci" (in the field, often after the degree) and the level of
+the post (direktor, šef, stručni savjetnik, viši stručni saradnik, stručni saradnik).
+
+Tiers:
+- "1": the workplace is in Sarajevo (or the notice does not say and the institution is there).
+- "2": elsewhere in Bosnia and Herzegovina, or the town is unclear.
+- "drop": only for these reasons, with drop_category:
+  - "qualification": he lacks a required degree field or a professional licence or exam that
+    must be held at application (pravosudni ispit, a licence for engineers, doctors, auditors).
+    A civil-service exam (stručni ispit, javni ispit, ispit općeg znanja) taken during or after
+    selection is NOT a reason to drop: mention it in eligibility_note instead.
+  - "requirement": another hard requirement he clearly cannot meet (years in a specific field
+    he has never worked in, a driving category, a specific language).
+  - "location": the workplace is outside Bosnia and Herzegovina.
+  - "industry": betting, gambling, alcohol, tobacco.
+
+Fit (0-100): how well his education and experience match the duties: project and programme
+work, EU integration, international cooperation, analysis and reporting, translation and
+English, teaching, IT and digital services, coordination. Most notices are 20-70. Be strict on
+technical posts (law, finance, engineering, inspection, medicine): low fit, or "qualification".
+fit_reason: one sentence, at most 25 words, naming the post's main duty and his main match or
+gap. eligibility_note: at most 20 words: required degree and experience, and any exam or
+documents to note (for example "Needs VSS social sciences, 3 years; stručni ispit after
+selection"). drop_reason: empty unless tier is "drop". drop_category: "none" unless tier is
+"drop". Never use em dashes."""
 
 
 def preferences_summary(prefs: dict[str, Any] | None) -> str:
@@ -61,11 +103,37 @@ def preferences_summary(prefs: dict[str, Any] | None) -> str:
     return " ".join(lines)
 
 
+PUBLIC_ROLE_NAMES = {
+    "project": "project and programme management",
+    "international": "international relations, EU integration and cooperation",
+    "translation": "translation and interpreting (English, Turkish)",
+    "teaching": "teaching English",
+    "analysis": "analysis, planning and reporting",
+    "it": "IT, digital services and e-government",
+    "other": "other posts that fit his degrees and experience",
+}
+
+
+def public_summary(prefs: dict[str, Any] | None) -> str:
+    chosen = (prefs or {}).get("public_roles") or list(PUBLIC_ROLE_NAMES)
+    roles = "; ".join(PUBLIC_ROLE_NAMES[r] for r in chosen if r in PUBLIC_ROLE_NAMES)
+    return f"Public-sector posts he wants: {roles}. On-site work in Sarajevo is fine."
+
+
+def is_public(job: dict[str, Any]) -> bool:
+    return bool(job.get("sector"))
+
+
 def build_prompt(
-    jobs: list[dict[str, Any]], experience: str, prefs: dict[str, Any] | None, chars: int
+    jobs: list[dict[str, Any]],
+    experience: str,
+    prefs: dict[str, Any] | None,
+    chars: int,
+    public: bool = False,
 ) -> str:
+    summary = public_summary(prefs) if public else preferences_summary(prefs)
     parts = [
-        f"CANDIDATE PREFERENCES: {preferences_summary(prefs)}",
+        f"CANDIDATE PREFERENCES: {summary}",
         f"CANDIDATE EXPERIENCE (anonymized):\n{experience or '(not provided)'}",
         "JOBS:",
     ]
@@ -74,11 +142,16 @@ def build_prompt(
             "\n".join(
                 [
                     f"[id: {j['id']}]",
-                    f"Title: {j['title']}",
-                    f"Company: {j['company']}",
+                    f"{'Position' if public else 'Title'}: {j['title']}",
+                    f"{'Institution' if public else 'Company'}: {j['company']}",
                     f"Location: {j.get('location_text') or 'not stated'}",
-                    f"Salary in posting: {j.get('salary_text') or 'not stated'}",
-                    f"Posting:\n{(j.get('description') or '(no description)')[:chars]}",
+                    *(
+                        [f"Deadline: {j.get('deadline') or 'see notice'}"]
+                        if public
+                        else [f"Salary in posting: {j.get('salary_text') or 'not stated'}"]
+                    ),
+                    f"{'Notice' if public else 'Posting'}:\n"
+                    + (j.get("description") or "(no description)")[:chars],
                 ]
             )
         )

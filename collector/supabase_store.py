@@ -284,9 +284,9 @@ def _row(job: Job, key: str, seen_at: str) -> dict[str, Any]:
         "first_seen_at": seen_at,
         "dedupe_key": key,
         "extra": job.extra,
+        # Public-sector jobs in Bosnia (migration 0013). Every row sends both, even empty:
+        # PostgREST rejects a bulk insert whose rows don't all have the same keys.
+        "sector": job.sector,
+        "deadline": job.deadline,
     }
-    # Only public-sector jobs carry these (migration 0013), so other rows never need them.
-    for column in ("sector", "deadline"):
-        if getattr(job, column):
-            row[column] = getattr(job, column)
     return row

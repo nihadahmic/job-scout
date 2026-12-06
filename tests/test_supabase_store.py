@@ -197,3 +197,41 @@ def test_known_jobs_get_missing_description_and_salary(store, fake):
     row = fake.jobs["ashby:acme/1"]
     assert row["description"] == "Now with a description." and row["salary_max_eur_month"] == 6000
     assert row["first_seen_at"] == "t"  # still the original row
+
+
+def test_every_inserted_row_has_the_same_keys():
+    """PostgREST rejects a bulk insert whose rows have different keys (the 2026-12-06 run)."""
+    from collector.supabase_store import _row
+
+    plain = Job("x", "1", "u", "Acme", "PM", "Remote", True, None, "", None, None)
+    public = Job(
+        "ekonkurs",
+        "2",
+        "u",
+        "Općina",
+        "Savjetnik",
+        "Sarajevo",
+        False,
+        None,
+        "",
+        None,
+        None,
+        sector="canton_sarajevo",
+        deadline="2026-12-16",
+    )
+    no_date = Job(
+        "ekonkurs",
+        "3",
+        "u",
+        "Općina",
+        "Saradnik",
+        "Sarajevo",
+        False,
+        None,
+        "",
+        None,
+        None,
+        sector="federal",
+    )
+    keys = {frozenset(_row(j, "k", "t")) for j in (plain, public, no_date)}
+    assert len(keys) == 1

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { getRunStatus, startRun, type RunStatus } from "@/app/runs/run-actions";
+import { NotionSyncButton } from "@/components/NotionSyncButton";
 
 const STEP_ICON: Record<RunStatus["steps"][number]["state"], string> = {
   done: "✓",
@@ -107,6 +108,8 @@ export function RunControl() {
               View on GitHub ↗
             </a>
           )}
+          {/* A full run syncs Notion too, so this waits while one is going. */}
+          <NotionSyncButton disabled={active || !status} />
           <button
             type="button"
             className="btn"

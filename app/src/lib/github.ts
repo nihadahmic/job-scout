@@ -57,8 +57,8 @@ export async function dispatchRun(workflow = WORKFLOW): Promise<void> {
   await gh(`/actions/workflows/${workflow}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) });
 }
 
-export async function recentRuns(count = 10): Promise<Run[]> {
-  const data = await gh(`/actions/workflows/${WORKFLOW}/runs?per_page=${count}`);
+export async function recentRuns(count = 10, workflow = WORKFLOW): Promise<Run[]> {
+  const data = await gh(`/actions/workflows/${workflow}/runs?per_page=${count}`);
   return (data?.workflow_runs ?? []) as Run[];
 }
 

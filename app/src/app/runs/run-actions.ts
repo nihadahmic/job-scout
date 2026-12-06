@@ -43,6 +43,39 @@ export async function startRun(): Promise<Result<object>> {
   }
 }
 
+export type NotionSync = { id: number; active: boolean; conclusion: string | null; finishedAt: string | null } | null;
+
+/** Notion only: sync the Applications database, then screen saved jobs (notion.yml, about a
+ * minute). The webhook starts the same workflow; runs queue rather than overlap. */
+export async function syncNotion(): Promise<Result<object>> {
+  const denied = await ownerOnly();
+  if (denied) return { ok: false, error: denied };
+  if (!githubConfigured()) return { ok: false, error: "GitHub isn't set up yet: add GITHUB_TOKEN in Vercel." };
+  try {
+    await dispatchRun("notion.yml");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't start the Notion sync." };
+  }
+}
+
+export async function getNotionSync(): Promise<Result<{ sync: NotionSync }>> {
+  const denied = await ownerOnly();
+  if (denied) return { ok: false, error: denied };
+  if (!githubConfigured()) return { ok: true, sync: null };
+  try {
+    const [latest] = await recentRuns(1, "notion.yml");
+    if (!latest) return { ok: true, sync: null };
+    const active = latest.status !== "completed";
+    return {
+      ok: true,
+      sync: { id: latest.id, active, conclusion: latest.conclusion, finishedAt: active ? null : latest.updated_at },
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't read the Notion sync." };
+  }
+}
+
 export async function getRunStatus(): Promise<Result<{ status: RunStatus }>> {
   const denied = await ownerOnly();
   if (denied) return { ok: false, error: denied };

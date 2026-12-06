@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from collector.sources.bih.focus import focus
+
 SYSTEM = """You screen remote job postings for one candidate: a senior product manager based in
 Sarajevo, Bosnia and Herzegovina (CET). For each job, judge eligibility and fit from the posting
 text only. Do not guess eligibility the posting does not support; when it says nothing, use tier 3.
@@ -53,8 +55,11 @@ Tiers:
 - "drop": only for these reasons, with drop_category:
   - "qualification": he lacks a required degree field or a professional licence or exam that
     must be held at application (pravosudni ispit, a licence for engineers, doctors, auditors).
-    A civil-service exam (stručni ispit, javni ispit, ispit općeg znanja) taken during or after
-    selection is NOT a reason to drop: mention it in eligibility_note instead.
+    A civil-service exam (stručni ispit, stručni upravni ispit, javni ispit, ispit općeg
+    znanja) is NOT a reason to drop, even when the special conditions list it, whenever the
+    notice says candidates without it take it during the procedure or after selection
+    ("Kandidati koji nemaju položen stručni ... ispit ... polagat će"): mention it in
+    eligibility_note instead.
   - "requirement": another hard requirement he clearly cannot meet (years in a specific field
     he has never worked in, a driving category, a specific language).
   - "location": the workplace is outside Bosnia and Herzegovina.
@@ -124,6 +129,12 @@ def is_public(job: dict[str, Any]) -> bool:
     return bool(job.get("sector"))
 
 
+def _text(job: dict[str, Any], public: bool) -> str:
+    text = job.get("description") or "(no description)"
+    # A public notice covers several positions: keep only this one's duties and conditions.
+    return focus(text, job.get("title") or "") if public else text
+
+
 def build_prompt(
     jobs: list[dict[str, Any]],
     experience: str,
@@ -150,8 +161,7 @@ def build_prompt(
                         if public
                         else [f"Salary in posting: {j.get('salary_text') or 'not stated'}"]
                     ),
-                    f"{'Notice' if public else 'Posting'}:\n"
-                    + (j.get("description") or "(no description)")[:chars],
+                    f"{'Notice' if public else 'Posting'}:\n" + _text(j, public)[:chars],
                 ]
             )
         )

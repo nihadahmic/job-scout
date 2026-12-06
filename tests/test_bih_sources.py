@@ -15,6 +15,7 @@ from collector.sources.bih import ekonkurs
 from collector.sources.bih.ads import AdsBih
 from collector.sources.bih.common import in_sarajevo, parse_date
 from collector.sources.bih.ekonkurs import EKonkurs, parse_search
+from collector.sources.bih.focus import NOTE, focus
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -205,3 +206,60 @@ def test_backlog_recheck_leaves_public_jobs_alone(prefilter):
 
     counts, restored = refilter(Store(), prefilter)
     assert sum(counts.values()) == 0 and Store.dropped is None
+
+
+EK_NOTICE = """JAVNI KONKURS
+I. RADNA MJESTA
+01. Kantonalni šumarsko-lovni inspektor- 1 (jedan) izvršilac;
+02. Stručni savjetnik za informisanje- 1 (jedan) izvršilac.
+II. OPIS POSLOVA
+Radno mjesto 01.
+Opis poslova: inspekcijski nadzor nad šumama.
+Mjesto rada: Sarajevo
+Radno mjesto 02.
+Opis poslova: saopštenja za javnost i medije.
+Mjesto rada: Sarajevo
+III. USLOVI ZA PRIJAVU
+Opći uslovi
+1. da je državljanin Bosne i Hercegovine;
+Posebni uslovi:
+Radno mjesto 01:
+- završen šumarski fakultet.
+Radno mjesto 02:
+- fakultet političkih nauka, smjer žurnalistika.
+IV. IZBORNI PROCES
+Ispit općeg znanja."""
+
+ADS_NOTICE = """JAVNI OGLAS
+1/01 Stručni savjetnik za biološka vještačenja i analizu DNK
+1/02 Stručni saradnik za personalne poslove/ljudske resurse
+SEKTOR ZA VJEŠTAČENJA
+1/01 Stručni savjetnik za biološka vještačenja i analizu DNK
+Opis poslova: analizira DNK.
+Posebni uslovi: prirodno-matematički fakultet.
+1/02 Stručni saradnik za personalne poslove/ljudske resurse
+Opis poslova: vodi personalne dosjee.
+Posebni uslovi: fakultet društvenog smjera; položen stručni upravni ispit.
+Napomene za kandidate:
+- Kandidati koji nemaju položen stručni (upravni) ispit polagat će ga."""
+
+
+def test_focus_keeps_one_ekonkurs_position_and_the_shared_parts():
+    text = focus(EK_NOTICE, "Stručni savjetnik za informisanje")
+    assert text.startswith(NOTE)
+    assert "šum" not in text.split("I. RADNA MJESTA")[1].split("02.")[1]  # no forestry block
+    assert "šumarski fakultet" not in text and "inspekcijski nadzor" not in text
+    assert "saopštenja za javnost" in text and "žurnalistika" in text
+    assert "Opći uslovi" in text and "IV. IZBORNI PROCES" in text
+
+
+def test_focus_keeps_one_ads_position_and_the_notes():
+    text = focus(ADS_NOTICE, "Stručni saradnik za personalne poslove/ljudske resurse")
+    assert "analizira DNK" not in text and "prirodno-matematički" not in text
+    assert "vodi personalne dosjee" in text and "polagat će ga" in text
+
+
+def test_focus_leaves_unknown_or_single_position_notices_alone():
+    assert focus(EK_NOTICE, "Sekretar Zavoda") == EK_NOTICE
+    single = "I. RADNA MJESTA\n01. Sekretar Zavoda\nII. OPIS POSLOVA\nRadno mjesto 01.\nOpis."
+    assert focus(single, "Sekretar Zavoda") == single

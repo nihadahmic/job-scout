@@ -354,6 +354,7 @@ def test_public_jobs_get_their_own_batch_and_prompt():
     first, second = (json.dumps(p, ensure_ascii=False) for p in prompts)
     assert "public-sector job notices" in first and "Position: Stručni savjetnik" in first
     assert "Deadline: 2026-12-16" in first and "Acme" not in first
+    assert "polagat" in first  # the exam rule is spelled out
     assert "public-sector job notices" not in second and "Title: Senior Product Manager" in second
     assert db.jobs["ekonkurs:1"]["status"] == "shortlisted"
     # a missing degree field hides a public job; it still shows under Dropped

@@ -57,6 +57,38 @@ def _company(name: str) -> str:
     return dedupe_key(name, "").split("|")[0]
 
 
+# Words a company name often gains or loses between a job board and your own note:
+# "HealthHue" / "Health Hue Digital", "Veeva" / "Veeva Systems", "Trax" / "Trax Technologies".
+_GENERIC = {
+    "digital", "technologies", "technology", "tech", "labs", "lab", "software", "solutions",
+    "systems", "group", "holding", "holdings", "io", "hq", "ai", "app", "apps", "studio",
+    "studios", "global", "international", "company", "the",
+}  # fmt: skip
+
+
+def company_core(name: str) -> str:
+    """The company name without spaces and generic trailing words, for loose matching:
+    "Health Hue Digital" and "HealthHue" both give "healthhue". Never empty when the
+    name has letters: a name made only of generic words is kept whole."""
+    words = _company(name).split()
+    while len(words) > 1 and words[-1] in _GENERIC:
+        words.pop()
+    if len(words) > 1 and words[0] == "the":
+        words.pop(0)
+    return "".join(words)
+
+
+def _same_company(a: str, b: str) -> bool:
+    """Equal cores, and long enough not to be a coincidence ("AB" vs "A B")."""
+    ca = company_core(a)
+    return len(ca) >= 4 and ca == company_core(b)
+
+
+def loose_key(company: str, title: str) -> str:
+    """Same role, company written differently: the core company name and the title."""
+    return f"{company_core(company)}|{dedupe_key('', title).split('|')[1]}"
+
+
 def _norm(url: str | None) -> str | None:
     if not url:
         return None
@@ -99,6 +131,7 @@ class NotionSync:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.by_url: dict[str, dict[str, Any]] = {}
         self.by_key: dict[str, dict[str, Any]] = {}
+        self.by_loose: dict[str, dict[str, Any]] = {}
         self.by_day: dict[str, list[dict[str, Any]]] = {}
         self.linked: set[str] = set()  # jobs already tied to a Notion page
 
@@ -134,6 +167,8 @@ class NotionSync:
             if _norm(u):
                 self.by_url.setdefault(_norm(u), job)
         self.by_key.setdefault(job["dedupe_key"], job)
+        if job.get("company") and job.get("title"):
+            self.by_loose.setdefault(loose_key(job["company"], job["title"]), job)
         if job.get("applied_at"):
             self.by_day.setdefault(str(job["applied_at"])[:10], []).append(job)
 
@@ -149,6 +184,13 @@ class NotionSync:
         same = self.by_key.get(dedupe_key(page.company, page.title))
         if same:
             return same
+        # The same title at a company written another way ("HealthHue" on the board,
+        # "Health Hue Digital" in your note).
+        core = company_core(page.company)
+        if len(core) >= 4:
+            same = self.by_loose.get(loose_key(page.company, page.title))
+            if same and same["id"] not in self.linked:
+                return same
         # Applied the same day to the same company, written two ways ("Senior PM" vs
         # "Senior Product Manager", "Trax" vs "Trax Technologies"). Titles alone never
         # match: two "Product Manager" applications on one day are common.
@@ -161,7 +203,10 @@ class NotionSync:
                 mine
                 and theirs
                 and (
-                    mine == theirs or theirs.startswith(mine + " ") or mine.startswith(theirs + " ")
+                    mine == theirs
+                    or theirs.startswith(mine + " ")
+                    or mine.startswith(theirs + " ")
+                    or _same_company(mine, theirs)
                 )
             ):
                 return job

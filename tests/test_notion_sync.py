@@ -11,7 +11,7 @@ from collector.supabase_store import SupabaseStore
 from notion_sync.notion import Notion
 from notion_sync.parse import linkedin_job_id, split_role
 from notion_sync.stages import final_status, is_saved, steps
-from notion_sync.sync import NotionSync
+from notion_sync.sync import NotionSync, company_core
 
 RULES = {"categories": {}, "salary": {}}
 
@@ -521,3 +521,58 @@ def test_restored_page_is_linked_again_but_stays_closed():
     run(fake)
     assert fake.notion_pages["k5"]["job_id"] == "notion:k5"
     assert fake.jobs["notion:k5"]["status"] == "skipped"  # a closed job is never reopened
+
+
+# --- company names written differently ----------------------------------------------------
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("Health Hue Digital", "HealthHue", True),
+        ("Veeva Systems", "Veeva", True),
+        ("Trax Technologies", "Trax", True),
+        ("The Lumen Group", "Lumen", True),
+        ("Acme", "Acmetrix", False),
+        ("Digital", "Tech", False),  # generic words alone are kept whole
+    ],
+)
+def test_company_core(a, b, same):
+    assert (company_core(a) == company_core(b)) is same
+
+
+def test_saved_page_matches_a_board_job_under_another_company_spelling():
+    board = existing(
+        "himalayas:healthhue/pm",
+        "in_progress",
+        source="himalayas",
+        url="https://himalayas.app/companies/healthhue/jobs/product-manager",
+        dedupe_key="healthhue|product manager",
+        title="Product Manager",
+        company="HealthHue",
+    )
+    fake = Fake(
+        jobs=[board],
+        pages=[
+            page(
+                "m1",
+                "Health Hue Digital (Product Manager)",
+                ["Applied 🙂"],
+                url="https://healthhuedigital.com/careers/product-manager/",
+            )
+        ],
+    )
+    stats = run(fake)
+    assert "notion:m1" not in fake.jobs and stats.counts["matched"] == 1
+    assert fake.jobs["himalayas:healthhue/pm"]["status"] == "applied"
+
+
+def test_another_title_at_the_same_company_is_not_matched():
+    board = existing(
+        "himalayas:healthhue/pm",
+        source="himalayas",
+        dedupe_key="healthhue|product manager",
+        title="Product Manager",
+        company="HealthHue",
+    )
+    fake = Fake(jobs=[board], pages=[page("m2", "Health Hue Digital (Product Designer)")])
+    run(fake)
+    assert "notion:m2" in fake.jobs and fake.jobs["himalayas:healthhue/pm"]["status"] == "new"

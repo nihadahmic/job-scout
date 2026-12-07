@@ -131,6 +131,8 @@ class Fake:
         self.pages = list(pages)
         self.body = body
         self.notion_pages, self.history, self.notes = {}, [], []
+        self.trashed: set[str] = set()  # page ids Notion reports as in the trash
+        self.lookups: list[str] = []
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path
@@ -138,6 +140,14 @@ class Fake:
         body = json.loads(req.content) if req.content else None
         if path.startswith("/v1/data_sources/"):
             return httpx.Response(200, json={"results": self.pages, "has_more": False})
+        if path.startswith("/v1/pages/"):
+            pid = path.rsplit("/", 1)[-1]
+            self.lookups.append(pid)
+            if pid in self.trashed:
+                return httpx.Response(200, json={"id": pid, "in_trash": True})
+            if any(p["id"].replace("-", "") == pid for p in self.pages):
+                return httpx.Response(200, json={"id": pid, "in_trash": False})
+            return httpx.Response(404, json={"code": "object_not_found"})
         if path.startswith("/v1/blocks/"):
             block = {"type": "paragraph", "paragraph": {"rich_text": [{"plain_text": self.body}]}}
             return httpx.Response(200, json={"results": [block], "has_more": False})
@@ -148,6 +158,9 @@ class Fake:
             return httpx.Response(200, json=rows[int(q.get("offset", 0)) :])
         if table == "notion_pages" and req.method == "GET":
             return httpx.Response(200, json=list(self.notion_pages.values()))
+        if table == "notion_pages" and req.method == "DELETE":
+            self.notion_pages.pop(q["page_id"][3:], None)
+            return httpx.Response(204)
         if table == "notion_pages":
             self.notion_pages.setdefault(body["page_id"], {}).update(body)
             return httpx.Response(201)
@@ -437,3 +450,74 @@ def test_two_roles_at_one_company_on_one_day_stay_two_jobs():
     run(fake)
     assert fake.notion_pages["o1"]["job_id"] == "himalayas:wt/pm"
     assert fake.notion_pages["o2"]["job_id"] == "notion:o2"
+
+
+# --- pages deleted in Notion --------------------------------------------------------------
+def test_deleted_saved_page_closes_its_job_as_skipped():
+    fake = Fake(pages=[page("k1", "Wolt (Product Lead)", ["Ready to Apply"])])
+    run(fake)
+    fake.jobs["notion:k1"]["status"] = "shortlisted"  # screening shortlisted it
+    fake.trashed.add("k1")
+    fake.pages = []
+    stats = run(fake)
+    j = fake.jobs["notion:k1"]
+    assert j["status"] == "skipped" and j["close_reason"] == "Deleted in Notion"
+    assert fake.history[-1]["from_status"] == "shortlisted"
+    assert fake.history[-1]["reason"] == "Deleted in Notion"
+    assert "k1" not in fake.notion_pages
+    assert stats.counts["closed_deleted"] == 1 and stats.counts["deleted_pages"] == 1
+    fake.lookups.clear()
+    assert run(fake).counts == {} and fake.lookups == []  # forgotten: not checked again
+
+
+def test_deleted_page_never_closes_an_application():
+    fake = Fake(pages=[page("k2", "Wolt (Product Lead)", ["Applied 🙂"])])
+    run(fake)
+    fake.pages = []  # permanently deleted: Notion answers 404
+    stats = run(fake)
+    assert fake.jobs["notion:k2"]["status"] == "applied"
+    assert "k2" not in fake.notion_pages and stats.counts == {"deleted_pages": 1}
+
+
+def test_deleted_page_closes_a_matched_board_job_it_shortlisted():
+    fake = Fake(
+        jobs=[existing("ashby:acme/1")],
+        pages=[page("k3", "Acme (Senior Product Manager)", ["Ready to Apply"])],
+    )
+    run(fake)
+    fake.trashed.add("k3")
+    fake.pages = []
+    run(fake)
+    assert fake.jobs["ashby:acme/1"]["status"] == "skipped"
+
+
+def test_page_missing_from_the_query_but_alive_in_notion_is_kept():
+    fake = Fake(pages=[page("k4", "Wolt (Product Lead)", ["Ready to Apply"])])
+    run(fake)
+    live = fake.pages
+    real = fake.__call__
+
+    def short_read(req):  # the query misses it (outside `since`, say); the page is fine
+        if req.url.path.startswith("/v1/data_sources/"):
+            return httpx.Response(200, json={"results": [], "has_more": False})
+        return real(req)
+
+    t = httpx.MockTransport(short_read)
+    store = SupabaseStore("https://p.supabase.co", "sb_secret_x", transport=t)
+    stats = NotionSync(store, Notion("s", transport=t), Enricher(RULES)).run("ds", since=None)
+    assert fake.pages == live and stats.counts == {}
+    assert fake.jobs["notion:k4"]["status"] == "new" and "k4" in fake.notion_pages
+
+
+def test_restored_page_is_linked_again_but_stays_closed():
+    fake = Fake(pages=[page("k5", "Wolt (Product Lead)", ["Ready to Apply"])])
+    run(fake)
+    saved = fake.pages
+    fake.trashed.add("k5")
+    fake.pages = []
+    run(fake)
+    fake.trashed.clear()
+    fake.pages = saved
+    run(fake)
+    assert fake.notion_pages["k5"]["job_id"] == "notion:k5"
+    assert fake.jobs["notion:k5"]["status"] == "skipped"  # a closed job is never reopened

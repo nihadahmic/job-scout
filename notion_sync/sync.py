@@ -8,6 +8,10 @@ Stage changed later -> the job moves forward (Applied -> Interviewing -> Offer) 
     ("Won't be moving forward"). It never moves backwards, and a job you closed in the
     app is never reopened.
 Title, company or a pasted description changed while the job is still saved -> updated.
+Page deleted in Notion (in the trash, or gone) -> a job you only saved (New or
+    Shortlisted) is closed as Skipped, reason "Deleted in Notion". A job you applied to or
+    further is left as it is, so deleting a page never erases an application. Either way
+    the page is forgotten; if you restore it, the next sync links it again.
 Only pages created on or after `since` are read (default 2026-01-01, like the first import).
 """
 
@@ -27,6 +31,8 @@ from notion_sync.stages import close_reason, final_status, is_saved, steps
 
 JOB_FIELDS = "id,source,status,url,apply_url,dedupe_key,title,company,description,applied_at"
 NOTE = "From Notion"
+DELETED_REASON = "Deleted in Notion"
+SAVED_STATUSES = {"new", "shortlisted"}
 
 
 @dataclass
@@ -77,6 +83,9 @@ class _DryClient:
 
     def patch(self, path: str, **kw: Any) -> Any:
         return self._fake("PATCH", path)
+
+    def delete(self, path: str, **kw: Any) -> Any:
+        return self._fake("DELETE", path)
 
 
 class NotionSync:
@@ -328,13 +337,60 @@ class NotionSync:
                 job.update({k: v for k, v in patch.items() if k in job})
                 self.stats.counts["updated"] += 1
 
+    def deleted_page(self, page_id: str, seen: dict[str, Any]) -> None:
+        """The page is gone from Notion: close the job if you had only saved it, then
+        forget the page."""
+        job = self.jobs.get(seen.get("job_id") or "")
+        if job and job["status"] in SAVED_STATUSES:
+            at = utc_now()
+            r = self.store.client.patch(
+                "/jobs",
+                params={"id": f"eq.{job['id']}", "status": f"eq.{job['status']}"},
+                json={"status": "skipped", "status_changed_at": at, "close_reason": DELETED_REASON},
+                headers={"Prefer": "return=representation"},
+            )
+            r.raise_for_status()
+            if r.json():  # else changed in the app meanwhile; the app wins
+                self.history(
+                    [
+                        {
+                            "job_id": job["id"],
+                            "from_status": job["status"],
+                            "to_status": "skipped",
+                            "note": NOTE,
+                            "reason": DELETED_REASON,
+                            "changed_at": at,
+                        }
+                    ]
+                )
+                job["status"] = "skipped"
+                self.stats.counts["closed_deleted"] += 1
+        self.store.client.delete(
+            "/notion_pages", params={"page_id": f"eq.{page_id}"}
+        ).raise_for_status()
+        self.stats.counts["deleted_pages"] += 1
+
+    def sweep(self, known: dict[str, dict[str, Any]], present: set[str]) -> None:
+        """Pages imported before that the query no longer returns. Each is checked with
+        Notion first, so a page outside `since` or a short read never closes anything."""
+        for page_id, seen in known.items():
+            if page_id in present:
+                continue
+            try:
+                if self.notion.is_gone(page_id):
+                    self.deleted_page(page_id, seen)
+            except Exception:  # one bad page never stops the rest
+                self.stats.errors += 1
+
     # --- run ----------------------------------------------------------------------------
     def run(self, data_source_id: str, since: str | None = "2026-01-01") -> Stats:
         known = self.load()
         pages = self.notion.pages(data_source_id, since)
         self.stats.pages = len(pages)
+        present: set[str] = set()
         for raw in pages:
             page = parse_page(raw)
+            present.add(page.page_id)
             seen = known.get(page.page_id)
             if seen and not seen.get("job_id"):
                 seen = None  # its first import failed; try again
@@ -368,4 +424,5 @@ class NotionSync:
                 json=row,
                 headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
             ).raise_for_status()
+        self.sweep(known, present)
         return self.stats

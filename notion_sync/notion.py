@@ -61,6 +61,17 @@ class Notion:
                 return out
             body["start_cursor"] = data["next_cursor"]
 
+    def is_gone(self, page_id: str) -> bool:
+        """True when the page is in Notion's trash or no longer exists (or no longer shared
+        with the integration). Read-only, like everything here."""
+        try:
+            data = self._request("GET", f"/pages/{page_id}")
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return True
+            raise
+        return bool(data.get("in_trash") or data.get("archived"))
+
     def body_text(self, page_id: str, limit_chars: int = 20000) -> str:
         """Plain text of the page's top-level blocks (where a pasted description goes)."""
         lines: list[str] = []
